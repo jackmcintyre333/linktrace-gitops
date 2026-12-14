@@ -1,0 +1,98 @@
+# Daily logical backup to S3. The node is scaled to zero 01:00-07:00 New York
+# time, so this runs at 07:30, once the node is back. The bucket's lifecycle
+# rule (linktrace-infra) deletes dumps after 14 days. Credentials: the node's
+# instance role via IMDS.
+#
+# Prints one JSON line {"type":"backup","ok":true|false,...} that CloudWatch
+# can search for. The weekly EBS snapshot (DLM) is a second, independent copy.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-backup
+  labels:
+    app.kubernetes.io/name: pg-backup
+spec:
+  schedule: "30 7 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 7200
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1200
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: pg-backup
+        spec:
+          restartPolicy: Never
+          initContainers:
+            # Never fails the pod: the result is recorded in /backup/status so
+            # the upload step can always report it.
+            - name: dump
+              image: postgres:16-alpine
+              command:
+                - sh
+                - -c
+                - |
+                  if pg_dump -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /backup/linktrace.dump; then
+                    echo ok > /backup/status
+                  else
+                    echo dump_failed > /backup/status
+                  fi
+              envFrom:
+                - secretRef:
+                    name: postgres-credentials
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres-credentials
+                      key: POSTGRES_PASSWORD
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  memory: 192Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.22.35
+              command:
+                - sh
+                - -c
+                - |
+                  ts=$(date -u +%Y%m%dT%H%M%SZ)
+                  key="postgres/linktrace-${ts}.dump"
+                  status=$(cat /backup/status 2>/dev/null || echo missing)
+                  if [ "$status" = ok ] && aws s3 cp --only-show-errors /backup/linktrace.dump "s3://${BUCKET}/${key}"; then
+                    size=$(wc -c < /backup/linktrace.dump)
+                    echo "{\"type\":\"backup\",\"ok\":true,\"key\":\"${key}\",\"bytes\":${size}}"
+                  else
+                    echo "{\"type\":\"backup\",\"ok\":false,\"stage\":\"${status}\"}"
+                    exit 1
+                  fi
+              env:
+                - name: BUCKET
+                  value: linktrace-backups-831665361266
+                - name: AWS_REGION
+                  value: us-east-2
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  memory: 192Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: 2Gi

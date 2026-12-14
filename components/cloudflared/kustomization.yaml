@@ -1,0 +1,12 @@
+# Phase 2: public access through a Cloudflare Tunnel. Enable it by adding this
+# component to apps/linktrace/overlays/prod/kustomization.yaml once
+# linktrace-infra has created the tunnel (var.domain set) and written its token
+# to /linktrace/prod/cloudflare/tunnel_token. The tunnel's routing
+# (hostname -> http://frontend.linktrace.svc.cluster.local:80) lives in
+# Cloudflare, managed by Terraform, so this pod only needs the token.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - external-secret.yaml
+  - deployment.yaml

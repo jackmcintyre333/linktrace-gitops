@@ -1,0 +1,94 @@
+# Ships container stdout to CloudWatch Logs (/linktrace/prod/containers).
+# Uses the upstream fluent-bit chart (not aws-for-fluent-bit) so the pipeline
+# below is exactly what runs: the kubernetes filter merges JSON log lines into
+# top-level fields (type, event, user_id, ok), which the CloudWatch metric
+# filters and Logs Insights queries in linktrace-infra rely on.
+# Credentials: the node's instance role via IMDS (hop limit 2).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fluent-bit
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://fluent.github.io/helm-charts
+    chart: fluent-bit
+    targetRevision: 0.47.10
+    helm:
+      valuesObject:
+        # SELinux is enforcing on the node. container_logreader_t may read
+        # container_log_t (/var/log/containers, /var/log/pods) without running
+        # privileged; /var/fluent-bit/state is labelled container_file_t by the
+        # linktrace-infra k3s role. See linktrace-infra docs/security-controls.md.
+        podSecurityContext:
+          seLinuxOptions:
+            type: container_logreader_t
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 96Mi
+        # The fluent-bit binary includes the cloudwatch_logs output plugin.
+        config:
+          service: |
+            [SERVICE]
+                Daemon Off
+                Flush 5
+                Log_Level warn
+                Parsers_File /fluent-bit/etc/parsers.conf
+                Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+                HTTP_Server On
+                HTTP_Listen 0.0.0.0
+                HTTP_Port 2020
+                Health_Check On
+          inputs: |
+            [INPUT]
+                Name tail
+                Path /var/log/containers/*.log
+                Exclude_Path /var/log/containers/fluent-bit*
+                multiline.parser cri
+                Tag kube.*
+                Mem_Buf_Limit 5MB
+                Skip_Long_Lines On
+                DB /var/fluent-bit/state/flb_kube.db
+          filters: |
+            [FILTER]
+                Name kubernetes
+                Match kube.*
+                Merge_Log On
+                Keep_Log Off
+                K8S-Logging.Parser On
+                K8S-Logging.Exclude On
+                Labels Off
+                Annotations Off
+          outputs: |
+            [OUTPUT]
+                Name cloudwatch_logs
+                Match kube.*
+                region us-east-2
+                log_group_name /linktrace/prod/containers
+                log_stream_prefix pod.
+                auto_create_group false
+        extraVolumes:
+          - name: state
+            hostPath:
+              path: /var/fluent-bit/state
+              type: DirectoryOrCreate
+        extraVolumeMounts:
+          - name: state
+            mountPath: /var/fluent-bit/state
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: logging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,45 @@
+# Every 5 minutes, checks the api from inside the cluster and prints exactly
+# one JSON line: {"type":"health_check","ok":true|false,"status":<http code>}.
+# A CloudWatch metric filter in linktrace-infra counts ok=false lines, and an
+# alarm fires on 2 failures in 10 minutes. While the node is scaled to zero
+# overnight nothing is logged, which the alarm treats as fine.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: health-check
+  labels:
+    app.kubernetes.io/name: health-check
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 60
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: health-check
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: curl
+              image: curlimages/curl:8.11.1
+              command:
+                - sh
+                - -c
+                - |
+                  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://api:8000/health)
+                  case "$code" in ''|000) code=0 ;; esac
+                  if [ "$code" = 200 ]; then ok=true; else ok=false; fi
+                  echo "{\"type\":\"health_check\",\"ok\":${ok},\"status\":${code}}"
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 8Mi
+                limits:
+                  memory: 32Mi

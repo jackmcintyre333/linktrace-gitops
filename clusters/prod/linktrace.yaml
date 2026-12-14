@@ -1,0 +1,40 @@
+# The app. Wave 0: after External Secrets, the ClusterSecretStore and Fluent
+# Bit are healthy. Inside the overlay, its own waves order secrets and data
+# stores (-2), the migrate Job (-1), then the api and frontend (0).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: linktrace
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/jackmcintyre333/linktrace-gitops.git
+    targetRevision: main
+    path: apps/linktrace/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: linktrace
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+  # The HPA owns the api replica count.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: api
+      jsonPointers:
+        - /spec/replicas
