@@ -29,6 +29,7 @@ configMapGenerator:
     behavior: merge
     literals:
       - APP_BASE_URL=https://linktrace.org
+      - EMAIL_FROM=LinkTrace <reminders@linktrace.org>
       - CORS_ORIGINS=https://linktrace.org
 patches:
   # No ingress controller on the node: Traefik is disabled and, in Phase 2,
