@@ -20,17 +20,16 @@ images:
   - name: ghcr.io/jackmcintyre333/linktrace-frontend
     newTag: "0.6.1"
     digest: sha256:9bd188c9681302dad80b09eefe14e2089f79c537042ad8ea1d90e470983cc922
-# Phase 2 (domain bought): uncomment, and set APP_BASE_URL/CORS_ORIGINS below
-# to https://<domain>.
-# components:
-#   - ../../../../components/cloudflared
+# Public entry: cloudflared dials out to Cloudflare, which serves
+# https://linktrace.org (tunnel and DNS managed by linktrace-infra).
+components:
+  - ../../../../components/cloudflared
 configMapGenerator:
   - name: api-config
     behavior: merge
     literals:
-      # Phase 1: reached by port-forward over SSM (see README).
-      - APP_BASE_URL=http://localhost:8080
-      - CORS_ORIGINS=http://localhost:8080
+      - APP_BASE_URL=https://linktrace.org
+      - CORS_ORIGINS=https://linktrace.org
 patches:
   # No ingress controller on the node: Traefik is disabled and, in Phase 2,
   # Cloudflare Tunnel reaches the frontend Service directly.
