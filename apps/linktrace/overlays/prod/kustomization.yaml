@@ -40,3 +40,13 @@ patches:
       kind: Ingress
       metadata:
         name: linktrace
+  # The migrate Job (a Sync hook in wave -1) reads api-config, so the
+  # ConfigMap must exist before it: put it in wave -2 with the secrets.
+  - target:
+      kind: ConfigMap
+      name: api-config
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "-2"
