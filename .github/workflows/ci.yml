@@ -1,0 +1,172 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  KUBECONFORM_VERSION: v0.6.7
+  K8S_VERSION: 1.31.0
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Conventional Commit subjects
+        if: github.event_name == 'pull_request'
+        run: >-
+          bash .github/scripts/check-commits.sh
+          "${{ github.event.pull_request.base.sha }}"
+          "${{ github.event.pull_request.head.sha }}"
+
+      # Squash merges use the PR title as the commit subject.
+      - name: Conventional PR title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+' <<<"$TITLE"; then
+            echo "::error::PR title is not a Conventional Commit: \"${TITLE}\""
+            exit 1
+          fi
+
+      - name: YAML (yamllint)
+        run: |
+          pip install yamllint==1.35.1
+          yamllint --strict .
+
+      - name: Workflows (actionlint + shellcheck)
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
+  validate:
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar xz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform && rm kubeconform
+
+      # Argo CD Applications and the platform objects are plain manifests.
+      - name: Validate Argo CD Applications and platform
+        run: |
+          kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" \
+            -schema-location default -schema-location "$CRD_SCHEMAS" \
+            clusters/prod platform
+
+      # Renders every overlay, fetching the LinkTrace base at the pinned
+      # release tag, plus the prod overlay with the Phase 2 cloudflared
+      # component so that stays valid before it is switched on.
+      - name: Build and validate kustomizations
+        run: |
+          mkdir -p rendered/phase2
+          printf '%s\n' \
+            'apiVersion: kustomize.config.k8s.io/v1beta1' \
+            'kind: Kustomization' \
+            'resources:' \
+            '  - ../../apps/linktrace/overlays/prod' \
+            'components:' \
+            '  - ../../components/cloudflared' > rendered/phase2/kustomization.yaml
+          status=0
+          while IFS= read -r file; do
+            dir=$(dirname "$file")
+            [[ "$dir" == ./components/* ]] && continue
+            echo "== ${dir}"
+            if ! kubectl kustomize "$dir" > "rendered/$(tr '/' '_' <<<"${dir#./}").yaml"; then
+              echo "::error::kustomize build failed for ${dir}"
+              status=1
+              continue
+            fi
+            kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" \
+              -schema-location default -schema-location "$CRD_SCHEMAS" \
+              "rendered/$(tr '/' '_' <<<"${dir#./}").yaml" || status=1
+          done < <(find . -name kustomization.yaml -not -path './.git/*' | sort)
+          exit "$status"
+
+      - name: Upload rendered manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered
+          path: rendered/*.yaml
+          retention-days: 7
+
+  # Every image prod would run must exist and include linux/arm64: the node
+  # is Graviton, and a missing arch only shows up as a crash-looping pod.
+  images:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check images exist for linux/arm64
+        run: |
+          status=0
+          images=$(kubectl kustomize apps/linktrace/overlays/prod \
+            | grep -oE '^\s*(- )?image: \S+' | awk '{print $NF}' | tr -d '"' | sort -u)
+          for image in $images; do
+            if ! platforms=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' 2>/dev/null \
+                 | jq -r 'if .manifests then .manifests[] | "\(.platform.os)/\(.platform.architecture)" else "single-arch" end'); then
+              echo "::error::${image} does not exist"
+              status=1
+              continue
+            fi
+            if grep -qx 'linux/arm64' <<<"$platforms"; then
+              echo "ok      ${image}"
+            else
+              echo "::error::${image} has no linux/arm64 variant (found: $(tr '\n' ' ' <<<"$platforms"))"
+              status=1
+            fi
+          done
+          exit "$status"
+
+  release:
+    needs: [validate, images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next version
+        id: version
+        run: bash scripts/next_version.sh --github
+
+      - name: Create tag and GitHub release
+        if: steps.version.outputs.release == 'true'
+        run: |
+          tag="v${{ steps.version.outputs.next }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+            echo "::warning::${tag} already exists; skipping."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          echo "### Released ${tag}" >> "$GITHUB_STEP_SUMMARY"

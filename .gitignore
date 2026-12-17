@@ -1,0 +1,4 @@
+# Local render output and scratch
+/rendered/
+*.tmp.yaml
+.DS_Store

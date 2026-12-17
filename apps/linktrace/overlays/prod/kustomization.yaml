@@ -1,0 +1,46 @@
+# Production overlay. The LinkTrace repo's `promote` job edits this file with
+# yq: it rewrites the `?ref=` of the base URL and sets `newTag` (and `digest`)
+# on both images. Keep that resource line and the two image entries in this
+# shape.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: linktrace
+
+resources:
+  - https://github.com/jackmcintyre333/LinkTrace//k8s/base?ref=v0.5.0
+  - external-secrets.yaml
+  - postgres.yaml
+  - redis.yaml
+  - pg-backup.yaml
+  - pg-restore-test.yaml
+  - health-check.yaml
+
+images:
+  - name: ghcr.io/jackmcintyre333/linktrace-api
+    newTag: "0.5.0"
+  - name: ghcr.io/jackmcintyre333/linktrace-frontend
+    newTag: "0.5.0"
+
+# Phase 2 (domain bought): uncomment, and set APP_BASE_URL/CORS_ORIGINS below
+# to https://<domain>.
+# components:
+#   - ../../../../components/cloudflared
+
+configMapGenerator:
+  - name: api-config
+    behavior: merge
+    literals:
+      # Phase 1: reached by port-forward over SSM (see README).
+      - APP_BASE_URL=http://localhost:8080
+      - CORS_ORIGINS=http://localhost:8080
+
+patches:
+  # No ingress controller on the node: Traefik is disabled and, in Phase 2,
+  # Cloudflare Tunnel reaches the frontend Service directly.
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: linktrace
