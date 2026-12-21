@@ -1,6 +1,7 @@
 # Redis for rate limits and the enrichment cache: safe to lose, so no
 # persistence and no password. The NetworkPolicy (enforced by k3s) only lets
-# pods in this namespace connect.
+# the api connect: the login rate-limit counters live here, so any other pod
+# that could reach Redis could reset them.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -56,7 +57,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: redis-same-namespace
+  name: redis-api-only
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
@@ -66,6 +67,8 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api
       ports:
         - port: 6379

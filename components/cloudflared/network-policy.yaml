@@ -1,0 +1,14 @@
+# cloudflared only dials out. Nothing in the cluster needs to reach it, and
+# its metrics server (0.0.0.0:2000, which also has /ready for the probes)
+# should not be reachable from other pods. No ingress rule = deny all; the
+# kubelet's probes come from the node itself, which the k3s network policy
+# controller (kube-router) always allows.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloudflared-no-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared
+  policyTypes: [Ingress]
