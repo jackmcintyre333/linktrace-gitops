@@ -1,0 +1,27 @@
+# Pods reach the EC2 instance metadata service (IMDS) through the node: the
+# hop limit is 2 because External Secrets, Fluent Bit and the backup jobs
+# use the node role. That role reads every /linktrace/prod/* secret and the
+# backups bucket, so code execution in any app pod would get all of it.
+#
+# Here, only the two backup jobs that need S3 may reach IMDS. Every other
+# pod in this namespace (api, frontend, worker, postgres, redis, cloudflared,
+# migrations) keeps all other egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-instance-metadata
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [pg-backup, pg-restore-test]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32

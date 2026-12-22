@@ -9,4 +9,5 @@ kind: Component
 
 resources:
   - external-secret.yaml
+  - network-policy.yaml
   - deployment.yaml
