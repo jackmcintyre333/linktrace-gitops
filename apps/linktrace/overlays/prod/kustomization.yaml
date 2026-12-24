@@ -35,8 +35,8 @@ configMapGenerator:
       # Subscriptions. Price ids are not secret: paste the LIVE ids of the
       # $5 founding and $8 standard monthly prices. Billing stays off until
       # these and both Stripe secrets in SSM are set (app README "Billing").
-      - STRIPE_PRICE_FOUNDING=
-      - STRIPE_PRICE_STANDARD=
+      - STRIPE_PRICE_FOUNDING=price_1UqDLKEoWTZ22OQlA6pMv3fc
+      - STRIPE_PRICE_STANDARD=price_1UqDLKEoWTZ22OQl4RHU48Cs
       - STRIPE_AUTOMATIC_TAX=true
 patches:
   # No ingress controller on the node: Traefik is disabled and, in Phase 2,
