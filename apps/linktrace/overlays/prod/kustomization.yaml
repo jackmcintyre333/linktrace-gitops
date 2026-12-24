@@ -32,6 +32,12 @@ configMapGenerator:
       - APP_BASE_URL=https://linktrace.org
       - EMAIL_FROM=LinkTrace <reminders@linktrace.org>
       - CORS_ORIGINS=https://linktrace.org
+      # Subscriptions. Price ids are not secret: paste the LIVE ids of the
+      # $5 founding and $8 standard monthly prices. Billing stays off until
+      # these and both Stripe secrets in SSM are set (app README "Billing").
+      - STRIPE_PRICE_FOUNDING=
+      - STRIPE_PRICE_STANDARD=
+      - STRIPE_AUTOMATIC_TAX=true
 patches:
   # No ingress controller on the node: Traefik is disabled and, in Phase 2,
   # Cloudflare Tunnel reaches the frontend Service directly.
