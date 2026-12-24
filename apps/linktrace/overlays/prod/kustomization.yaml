@@ -38,6 +38,9 @@ configMapGenerator:
       - STRIPE_PRICE_FOUNDING=price_1UqDLKEoWTZ22OQlA6pMv3fc
       - STRIPE_PRICE_STANDARD=price_1UqDLKEoWTZ22OQl4RHU48Cs
       - STRIPE_AUTOMATIC_TAX=true
+      # Sign in with Google. A public OAuth client ID, not a secret; its
+      # Authorized JavaScript origins are set in Google Cloud Console.
+      - GOOGLE_CLIENT_ID=1044327500374-s7gfevfbnrt2nbqfigbudq4odd69rnbd.apps.googleusercontent.com
 patches:
   # No ingress controller on the node: Traefik is disabled and, in Phase 2,
   # Cloudflare Tunnel reaches the frontend Service directly.
