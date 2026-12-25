@@ -33,10 +33,10 @@ configMapGenerator:
       - EMAIL_FROM=LinkTrace <reminders@linktrace.org>
       - CORS_ORIGINS=https://linktrace.org
       # Subscriptions. Price ids are not secret: paste the LIVE ids of the
-      # $5 founding and $8 standard monthly prices. Billing stays off until
+      # $4.99 founding and $7.99 standard monthly prices. Billing stays off until
       # these and both Stripe secrets in SSM are set (app README "Billing").
-      - STRIPE_PRICE_FOUNDING=price_1UqDLKEoWTZ22OQlA6pMv3fc
-      - STRIPE_PRICE_STANDARD=price_1UqDLKEoWTZ22OQl4RHU48Cs
+      - STRIPE_PRICE_FOUNDING=price_1UqffqEoWTZ22OQlnsntmolt
+      - STRIPE_PRICE_STANDARD=price_1UqfgHEoWTZ22OQlHPgomAGV
       - STRIPE_AUTOMATIC_TAX=true
       # Sign in with Google. A public OAuth client ID, not a secret; its
       # Authorized JavaScript origins are set in Google Cloud Console.
