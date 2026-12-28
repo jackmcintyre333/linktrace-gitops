@@ -6,7 +6,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: linktrace
 resources:
-  - https://github.com/jackmcintyre333/LinkTrace//k8s/base?ref=v1.4.0
+  - https://github.com/jackmcintyre333/LinkTrace//k8s/base?ref=v1.4.6
   - external-secrets.yaml
   - postgres.yaml
   - redis.yaml
@@ -16,11 +16,11 @@ resources:
   - network-policies.yaml
 images:
   - name: ghcr.io/jackmcintyre333/linktrace-api
-    newTag: "1.4.0"
-    digest: sha256:8cf71d7d0dcde606be0f8256acab1f32b50eac82edc02ba1242747c07750e779
+    newTag: "1.4.6"
+    digest: sha256:acd04604972cc502c0ebce7b9e108e144e62b8e9828024698a2313da95079461
   - name: ghcr.io/jackmcintyre333/linktrace-frontend
-    newTag: "1.4.0"
-    digest: sha256:e225d56b06570088dfb4a1955de5d2c3316cf7573c6a6619133f403f241adca7
+    newTag: "1.4.6"
+    digest: sha256:bfcc7dc24fe0c71a856f07acb7bd8b2a1abe278bd3c45914fce67aecf9d2b881
 # Public entry: cloudflared dials out to Cloudflare, which serves
 # https://linktrace.org (tunnel and DNS managed by linktrace-infra).
 components:
